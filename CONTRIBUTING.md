@@ -6,7 +6,7 @@ Thank you for taking the time to contribute!
 
 - Use **Python 3.14.10** or **Python 3.15**. Install the compatibility dependencies from [pyproject.toml](pyproject.toml):
   ```bash
-  python -m pip install --group compatibility
+  uv sync --locked
   ```
 - Install `pre-commit` and its hooks:
   ```bash
