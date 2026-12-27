@@ -280,6 +280,8 @@ class IPv64DataUpdateCoordinator(DataUpdateCoordinator):
                     update_result = await resp.json()
                     self.data.update({"update_result": update_result.get("status", "unknown")})
                     _LOGGER.info("IP update successful for %s: %s", domain, update_result)
+                    for error_type in ("limit_error", "auth_error", "network_update_error"):
+                        async_dismiss(self.hass, notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_{error_type}")
                     return
             except aiohttp.ClientResponseError as error:
                 if attempt == RETRY_ATTEMPTS - 1:
@@ -450,15 +452,38 @@ class IPv64DataUpdateCoordinator(DataUpdateCoordinator):
                 for record in self.data.get("subdomains", [])
                 if record.get(CONF_DOMAIN) == domain and str(record.get(CONF_TYPE, "")).upper() == record_type
             }
-            try:
-                async with session.get(url, timeout=TIMEOUT) as response:
-                    response.raise_for_status()
-                    address = (await response.text()).strip()
-                parsed = ip_address(address)
-                if parsed.version != (4 if record_type == "A" else 6):
-                    continue
-                if not economy or str(parsed) not in stored:
-                    changed["ip" if record_type == "A" else "ip6"] = str(parsed)
-            except (TimeoutError, aiohttp.ClientError, ValueError) as error:
-                _LOGGER.warning("Unable to check %s address: %s", record_type, error)
+            for attempt in range(RETRY_ATTEMPTS):
+                try:
+                    async with session.get(url, timeout=TIMEOUT) as response:
+                        response.raise_for_status()
+                        address = (await response.text()).strip()
+                    parsed = ip_address(address)
+                    if parsed.version != (4 if record_type == "A" else 6):
+                        _LOGGER.warning("Unexpected address family for %s", record_type)
+                        break
+                    normalized = set()
+                    for value in stored:
+                        try:
+                            normalized.add(ip_address(value))
+                        except ValueError:
+                            continue
+                    if not economy or parsed not in normalized:
+                        changed["ip" if record_type == "A" else "ip6"] = str(parsed)
+                    for error_type in ("ip_check_error", "ip_check_network_error"):
+                        async_dismiss(self.hass, notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_{error_type}")
+                    break
+                except (TimeoutError, aiohttp.ClientError, ValueError) as error:
+                    if attempt < RETRY_ATTEMPTS - 1:
+                        _LOGGER.warning(
+                            "IP check for %s failed, retrying (%d/%d): %s", record_type, attempt + 1, RETRY_ATTEMPTS, error
+                        )
+                        await asyncio.sleep(RETRY_DELAY)
+                        continue
+                    _LOGGER.error("IP check for %s failed: %s", record_type, error)
+                    async_create(
+                        self.hass,
+                        f"IPv64.net: Unable to check {record_type} for {domain}: {error}",
+                        title="IPv64.net IP Check Error",
+                        notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_ip_check_error",
+                    )
         return changed

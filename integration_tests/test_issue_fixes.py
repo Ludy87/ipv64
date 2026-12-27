@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from custom_components.ipv64.coordinator import IPv64DataUpdateCoordinator
 
@@ -10,10 +10,21 @@ from custom_components.ipv64.coordinator import IPv64DataUpdateCoordinator
 class EconomyTests(unittest.IsolatedAsyncioTestCase):
     """Check address-family comparisons without network requests."""
 
+    def setUp(self) -> None:
+        """Suppress Home Assistant notifications and retry delays."""
+        for target in ("async_dismiss", "async_create"):
+            patcher = patch(f"custom_components.ipv64.coordinator.{target}")
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = patch("custom_components.ipv64.coordinator.RETRY_ATTEMPTS", 1)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     async def test_only_changed_family_is_updated(self) -> None:
         """Only send the address family that changed."""
         coordinator = MagicMock(spec=IPv64DataUpdateCoordinator)
-        coordinator.config_entry = SimpleNamespace(data={"domain": "example.ipv64.net"})
+        coordinator.hass = MagicMock()
+        coordinator.config_entry = SimpleNamespace(entry_id="test", data={"domain": "example.ipv64.net"})
         coordinator.data = {
             "subdomains": [
                 {"domain": "example.ipv64.net", "type": "A", "ip_address": "192.0.2.1"},
@@ -34,7 +45,8 @@ class EconomyTests(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_response_does_not_trigger_update(self) -> None:
         """Skip updates when the address check fails."""
         coordinator = MagicMock(spec=IPv64DataUpdateCoordinator)
-        coordinator.config_entry = SimpleNamespace(data={"domain": "example.ipv64.net"})
+        coordinator.hass = MagicMock()
+        coordinator.config_entry = SimpleNamespace(entry_id="test", data={"domain": "example.ipv64.net"})
         coordinator.data = {"subdomains": []}
         session = MagicMock()
         response = session.get.return_value.__aenter__.return_value
