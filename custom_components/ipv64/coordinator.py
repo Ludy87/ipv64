@@ -31,6 +31,8 @@ from .const import (
     CONF_REMAINING_UPDATES,
     DOMAIN,
     GET_DOMAIN_URL,
+    IPV4_UPDATE_URL,
+    IPV6_UPDATE_URL,
     RETRY_ATTEMPTS,
     RETRY_DELAY,
     TIMEOUT,
@@ -268,14 +270,15 @@ class IPv64DataUpdateCoordinator(DataUpdateCoordinator):
         )
 
     async def _async_update_ip(
-        self, session: aiohttp.ClientSession, addresses: dict[str, str], headers: dict[str, str]
+        self, session: aiohttp.ClientSession, addresses: dict[str, str], headers: dict[str, str],
+        update_url: str = UPDATE_URL,
     ) -> None:
         """Update the changed addresses through the IPv64 endpoint."""
         domain = self.config_entry.data.get(CONF_DOMAIN, "")
         for attempt in range(RETRY_ATTEMPTS):
             try:
                 params = {"domain": domain, **addresses}
-                async with session.get(UPDATE_URL, params=params, headers=headers, timeout=TIMEOUT) as resp:
+                async with session.get(update_url, params=params, headers=headers, timeout=TIMEOUT) as resp:
                     resp.raise_for_status()
                     update_result = await resp.json()
                     self.data.update({"update_result": update_result.get("status", "unknown")})
@@ -410,10 +413,16 @@ class IPv64DataUpdateCoordinator(DataUpdateCoordinator):
             if record.get(CONF_DOMAIN) == config_domain
         } & {"A", "AAAA"}
         economy = self.config_entry.options.get(CONF_API_ECONOMY, True) or is_economy
-        addresses = await self.check_ip_equal(session, record_types, economy=economy)
         headers_token = {"Authorization": f"Bearer {self.config_entry.data.get(CONF_TOKEN, '')}"}
-        if addresses:
-            await self._async_update_ip(session, addresses, headers_token)
+        if economy:
+            addresses = await self.check_ip_equal(session, record_types)
+            if addresses:
+                await self._async_update_ip(session, addresses, headers_token)
+        else:
+            # IPv64 detects the caller's address on the family-specific hostname.
+            for record_type, update_url in (("A", IPV4_UPDATE_URL), ("AAAA", IPV6_UPDATE_URL)):
+                if record_type in record_types:
+                    await self._async_update_ip(session, {}, headers_token, update_url)
 
         updates_used = self.data.get(CONF_DYNDNS_UPDATES, 0)
         updates_limit = self.data.get(CONF_DAILY_UPDATE_LIMIT, 64)
