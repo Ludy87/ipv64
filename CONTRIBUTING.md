@@ -4,7 +4,10 @@ Thank you for taking the time to contribute!
 
 ## Development setup
 
-- Use **Python 3.14**. Dependencies are listed in the [pyproject.toml](pyproject.toml) file.
+- Use **Python 3.14.10** or **Python 3.15**. Install the compatibility dependencies from [pyproject.toml](pyproject.toml):
+  ```bash
+  uv pip install homeassistant==2026.12.3
+  ```
 - Install `pre-commit` and its hooks:
   ```bash
   pip install pre-commit

@@ -19,12 +19,13 @@ from .coordinator import IPv64DataUpdateCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
+PARALLEL_UPDATES = 0
+
 
 class IPv64BaseEntity(CoordinatorEntity[IPv64DataUpdateCoordinator], RestoreSensor):
     """Base entity class for IPv64."""
 
-    _attr_available = False
-    _attr_force_update = True  # Ensure updates are always sent to Home Assistant
+    _attr_has_entity_name = True
     device_entry: DeviceEntry
 
     def __init__(self, coordinator: IPv64DataUpdateCoordinator, domain: str) -> None:
@@ -45,7 +46,6 @@ class IPv64BaseEntity(CoordinatorEntity[IPv64DataUpdateCoordinator], RestoreSens
         if state := await self.async_get_last_sensor_data():
             self._attr_native_value = state.native_value
         # Removed TRACKER_UPDATE_STR dispatcher as it's unused
-        self._attr_available = True  # Set available after initialization
 
     async def async_will_remove_from_hass(self) -> None:
         """Clean up before removing the entity."""
@@ -59,7 +59,7 @@ class IPv64DynDNSStatusSensor(IPv64BaseEntity, SensorEntity):
     def __init__(self, coordinator: IPv64DataUpdateCoordinator) -> None:
         """Initialize the IPv64 DynDNS sensor."""
         super().__init__(coordinator, coordinator.data[CONF_DOMAIN])
-        self._attr_name = f"{SHORT_NAME} {coordinator.data[CONF_DOMAIN]} Status"
+        self._attr_name = "Status"
         self._attr_unique_id = f"{DOMAIN}_{coordinator.data[CONF_DOMAIN]}_status"
 
     @property
@@ -111,7 +111,7 @@ class IPv64LastUpdateSensor(IPv64BaseEntity, SensorEntity):
     def __init__(self, coordinator: IPv64DataUpdateCoordinator) -> None:
         """Initialize the IPv64 last update sensor."""
         super().__init__(coordinator, coordinator.data[CONF_DOMAIN])
-        self._attr_name = f"{SHORT_NAME} {coordinator.data[CONF_DOMAIN]} Last Update"
+        self._attr_name = "Last Update"
         self._attr_unique_id = f"{DOMAIN}_{coordinator.data[CONF_DOMAIN]}_last_update"
 
     @property
@@ -147,7 +147,7 @@ class IPv64SettingSensor(IPv64BaseEntity, SensorEntity):
     ) -> None:
         """Initialize the IPv64 setting sensor."""
         super().__init__(coordinator, coordinator.data[CONF_DOMAIN])
-        self._attr_name = f"{SHORT_NAME} {coordinator.data[CONF_DOMAIN]} {name}"
+        self._attr_name = name
         self._attr_unique_id = f"{DOMAIN}_{coordinator.data[CONF_DOMAIN]}_{key}"
         self._key = key
         self._attr_key = attr_key
@@ -177,7 +177,7 @@ class IPv64DomainSensor(IPv64BaseEntity, SensorEntity):
         super().__init__(coordinator, domain)
         self._domain = domain
         self._record_type = subdomain.get("type", "A").upper()
-        self._attr_name = f"{SHORT_NAME} {domain} IP"
+        self._attr_name = "IP"
         self._attr_unique_id = f"{DOMAIN}_{domain}_{self._record_type.lower()}_ip"
 
     @property
@@ -213,7 +213,7 @@ class IPv64RemainingUpdatesSensor(IPv64BaseEntity, SensorEntity):
     def __init__(self, coordinator: IPv64DataUpdateCoordinator) -> None:
         """Initialize the remaining updates sensor."""
         super().__init__(coordinator, coordinator.data[CONF_DOMAIN])
-        self._attr_name = f"{SHORT_NAME} {coordinator.data[CONF_DOMAIN]} Remaining Updates"
+        self._attr_name = "Remaining Updates"
         self._attr_unique_id = f"{DOMAIN}_{coordinator.data[CONF_DOMAIN]}_remaining_updates"
 
     @property
@@ -238,7 +238,7 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up the IPv64 sensors from the config entry."""
-    coordinator: IPv64DataUpdateCoordinator = hass.data[DOMAIN][config_entry.entry_id]
+    coordinator: IPv64DataUpdateCoordinator = config_entry.runtime_data
     entities: list[SensorEntity] = []
 
     if not coordinator.data.get("subdomains"):

@@ -1,5 +1,5 @@
 [tool.ruff]
-required-version = ">=0.11.0"
+required-version = ">=0.17.5"
 target-version = "py314"
 line-length = 127
 
@@ -141,8 +141,6 @@ ignore = [
 
   "TRY003", # Avoid specifying long messages outside the exception class
   "TRY400", # Use `logging.exception` instead of `logging.error`
-  # Ignored due to performance: https://github.com/charliermarsh/ruff/issues/2923
-  "UP038", # Use `X | Y` in `isinstance` call instead of `(X, Y)`
 
   # May conflict with the formatter, https://docs.astral.sh/ruff/formatter/#conflicting-lint-rules
   "W191",
@@ -167,6 +165,7 @@ mark-parentheses = false
 "async_timeout".msg = "use asyncio.timeout instead"
 "pytz".msg = "use zoneinfo instead"
 "tests".msg = "You should not import tests"
+"voluptuous".msg = "use probatio instead"
 
 [tool.ruff.lint.isort]
 force-sort-within-sections = true
@@ -196,7 +195,6 @@ max-doc-length = 127
 convention = "google"
 
 [tool.ruff.lint.flake8-import-conventions.extend-aliases]
-voluptuous = "vol"
 "homeassistant.components.air_quality.PLATFORM_SCHEMA" = "AIR_QUALITY_PLATFORM_SCHEMA"
 "homeassistant.components.alarm_control_panel.PLATFORM_SCHEMA" = "ALARM_CONTROL_PANEL_PLATFORM_SCHEMA"
 "homeassistant.components.binary_sensor.PLATFORM_SCHEMA" = "BINARY_SENSOR_PLATFORM_SCHEMA"
@@ -267,6 +265,7 @@ line_length = 127
 max-line-length = 127
 
 [tool.pylint]
+py-version = "3.14"
 max-line-length=127
 
 [tool.pylint."MESSAGES CONTROL"]
@@ -520,4 +519,5 @@ runtime-typing = false
 max-line-length-suggestions = 127
 
 [tool.mypy]
+python_version = "3.14"
 check_untyped_defs = true

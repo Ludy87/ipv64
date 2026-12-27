@@ -7,11 +7,10 @@ import re
 from typing import Any
 
 import aiohttp
-import voluptuous as vol
+import probatio
 
 from homeassistant import config_entries, core
 from homeassistant.const import CONF_DOMAIN, CONF_SCAN_INTERVAL, CONF_TOKEN
-from homeassistant.data_entry_flow import FlowResult
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
@@ -29,6 +28,7 @@ from .const import (
     CONF_DAILY_UPDATE_LIMIT,
     CONF_DYNDNS_UPDATES,
     DATA_SCHEMA,
+    DEFAULT_INTERVAL,
     DOMAIN,
     EXCLUDED_KEYS,
     GET_ACCOUNT_INFO_URL,
@@ -175,13 +175,40 @@ class IPv64ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
+    async def async_step_reauth(self, entry_data: dict[str, Any]) -> config_entries.ConfigFlowResult:
+        """Start reauthentication for an existing entry."""
+        return await self.async_step_credentials()
+
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
+        """Update credentials for the existing domain."""
+        return await self.async_step_credentials(user_input)
+
+    async def async_step_credentials(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
+        """Validate replacement credentials for the configured domain."""
+        entry = self._get_reauth_entry() if self.source == config_entries.SOURCE_REAUTH else self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = {**entry.data, **user_input}
+            try:
+                await validate_input(self.hass, data)
+            except APIKeyError, TokenError, InvalidDomain:
+                errors["base"] = "invalid_api_key"
+            except CannotConnect:
+                errors["base"] = "cannot_connect"
+            else:
+                return self.async_update_reload_and_abort(entry, data_updates=user_input)
+        schema = probatio.Schema(
+            {key: value for key, value in DATA_SCHEMA.schema.items() if str(key) in (CONF_API_KEY, CONF_TOKEN)}
+        )
+        return self.async_show_form(step_id="credentials", data_schema=schema, errors=errors)
+
     @staticmethod
     @core.callback
     def async_get_options_flow(config_entry: config_entries.ConfigEntry) -> config_entries.OptionsFlow:
         """Get the options flow for this handler."""
-        return IPv64OptionsFlowHandler(config_entry)
+        return IPv64OptionsFlowHandler()
 
-    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
         """Handle the initial user step."""
         # Only one configuration entry is allowed to prevent conflicting updates
         if self._async_current_entries():
@@ -189,7 +216,6 @@ class IPv64ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                _LOGGER.debug("Received user input: %s", user_input)
                 info = await validate_input(self.hass, user_input)
                 unique_id = f"{user_input[CONF_DOMAIN]}_{self.hass.data.get(DOMAIN, {}).get('entry_count', 0)}"
                 await self.async_set_unique_id(unique_id)
@@ -221,7 +247,7 @@ class IPv64ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="user",
-            data_schema=vol.Schema(DATA_SCHEMA),
+            data_schema=DATA_SCHEMA,
             errors=errors,
             last_step=False,
             description_placeholders={
@@ -230,21 +256,21 @@ class IPv64ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
 
-class IPv64OptionsFlowHandler(config_entries.OptionsFlowWithConfigEntry):
+class IPv64OptionsFlowHandler(config_entries.OptionsFlow):
     """Handle the options flow for IPv64."""
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
         """Handle the options flow initialization step."""
-        options = self.options
-        data_schema = vol.Schema(
+        options = self.config_entry.options
+        data_schema = probatio.Schema(
             {
-                vol.Required(
+                probatio.Required(
                     CONF_API_ECONOMY,
                     default=options.get(CONF_API_ECONOMY, True),
                 ): BooleanSelector(BooleanSelectorConfig()),
-                vol.Required(
+                probatio.Required(
                     CONF_SCAN_INTERVAL,
-                    default=options.get(CONF_SCAN_INTERVAL, 23),
+                    default=options.get(CONF_SCAN_INTERVAL, DEFAULT_INTERVAL),
                 ): NumberSelector(
                     NumberSelectorConfig(
                         mode=NumberSelectorMode.SLIDER,

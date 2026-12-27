@@ -1,6 +1,7 @@
 {
   "domain": "ipv64",
   "name": "IPv64",
+  "categories": ["computers_network.cloud_developer_tools", "computers_network.monitoring"],
   "codeowners": ["@Ludy87"],
   "config_flow": true,
   "dependencies": [],
@@ -8,5 +9,5 @@
   "integration_type": "device",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/Ludy87/ipv64/issues",
-  "version": "2.1.2"
+  "version": "2.2.0"
 }

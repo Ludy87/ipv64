@@ -15,6 +15,16 @@ from .coordinator import IPv64DataUpdateCoordinator, add_domain, delete_domain
 
 PLATFORMS: list[Platform] = [Platform.SENSOR]
 
+
+def _coordinators(hass: HomeAssistant) -> dict[str, IPv64DataUpdateCoordinator]:
+    """Return coordinators for initialized entries."""
+    return {
+        entry.entry_id: entry.runtime_data
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if hasattr(entry, "runtime_data")
+    }
+
+
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 _LOGGER = logging.getLogger(__name__)
@@ -23,7 +33,6 @@ _LOGGER = logging.getLogger(__name__)
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """Set up the IPv64.net component."""
     _LOGGER.debug("Initializing IPv64.net component")
-    hass.data.setdefault(DOMAIN, {})
     return True
 
 
@@ -76,17 +85,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: config_entries.ConfigEnt
         notification_id=f"{DOMAIN}_{entry.entry_id}_init_error",
     )
 
-    hass.data[DOMAIN][entry.entry_id] = coordinator
+    entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(options_update_listener))
 
     async def refresh(call: ServiceCall) -> None:
         """Handle service call to update IP address."""
-        if len(hass.data[DOMAIN]) != 1:
-            _LOGGER.error("Expected exactly one config entry, found %d", len(hass.data[DOMAIN]))
+        if len(_coordinators(hass)) != 1:
+            _LOGGER.error("Expected exactly one config entry, found %d", len(_coordinators(hass)))
             async_create(
                 hass,
-                f"IPv64.net: Invalid number of config entries: {len(hass.data[DOMAIN])}. Only one instance is allowed.",
+                f"IPv64.net: Invalid number of config entries: {len(_coordinators(hass))}. Only one instance is allowed.",
                 title="IPv64.net Service Error",
                 notification_id=f"{DOMAIN}_service_error",
             )
@@ -95,18 +104,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: config_entries.ConfigEnt
             hass,
             notification_id=f"{DOMAIN}_service_error",
         )
-        entry_id = next(iter(hass.data[DOMAIN]))
+        entry_id = next(iter(_coordinators(hass)))
         _LOGGER.debug("Service call to refresh IP address for entry %s", entry_id)
-        coordinator: IPv64DataUpdateCoordinator = hass.data[DOMAIN][entry_id]
+        coordinator: IPv64DataUpdateCoordinator = _coordinators(hass)[entry_id]
         await coordinator.async_update(call)
 
     async def handle_add_domain(call: ServiceCall) -> None:
         """Handle service call to add a domain."""
-        if len(hass.data[DOMAIN]) != 1:
-            _LOGGER.error("Expected exactly one config entry, found %d", len(hass.data[DOMAIN]))
+        if len(_coordinators(hass)) != 1:
+            _LOGGER.error("Expected exactly one config entry, found %d", len(_coordinators(hass)))
             async_create(
                 hass,
-                f"IPv64.net: Invalid number of config entries: {len(hass.data[DOMAIN])}. Only one instance is allowed.",
+                f"IPv64.net: Invalid number of config entries: {len(_coordinators(hass))}. Only one instance is allowed.",
                 title="IPv64.net Service Error",
                 notification_id=f"{DOMAIN}_service_error",
             )
@@ -115,7 +124,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: config_entries.ConfigEnt
             hass,
             notification_id=f"{DOMAIN}_service_error",
         )
-        entry_id = next(iter(hass.data[DOMAIN]))
+        entry_id = next(iter(_coordinators(hass)))
         domain = call.data.get(CONF_DOMAIN)
         if not domain:
             _LOGGER.error("No domain provided for add_domain service")
@@ -131,7 +140,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: config_entries.ConfigEnt
             notification_id=f"{DOMAIN}_{entry_id}_add_domain_error",
         )
         _LOGGER.debug("Service call to add domain %s for entry %s", domain, entry_id)
-        coordinator: IPv64DataUpdateCoordinator = hass.data[DOMAIN][entry_id]
+        coordinator: IPv64DataUpdateCoordinator = _coordinators(hass)[entry_id]
         try:
             await add_domain(hass, coordinator, domain, coordinator.config_entry.data.get(CONF_API_KEY))
             async_create(
@@ -165,11 +174,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: config_entries.ConfigEnt
 
     async def handle_delete_domain(call: ServiceCall) -> None:
         """Handle service call to delete a domain."""
-        if len(hass.data[DOMAIN]) != 1:
-            _LOGGER.error("Expected exactly one config entry, found %d", len(hass.data[DOMAIN]))
+        if len(_coordinators(hass)) != 1:
+            _LOGGER.error("Expected exactly one config entry, found %d", len(_coordinators(hass)))
             async_create(
                 hass,
-                f"IPv64.net: Invalid number of config entries: {len(hass.data[DOMAIN])}. Only one instance is allowed.",
+                f"IPv64.net: Invalid number of config entries: {len(_coordinators(hass))}. Only one instance is allowed.",
                 title="IPv64.net Service Error",
                 notification_id=f"{DOMAIN}_service_error",
             )
@@ -178,7 +187,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: config_entries.ConfigEnt
             hass,
             notification_id=f"{DOMAIN}_service_error",
         )
-        entry_id = next(iter(hass.data[DOMAIN]))
+        entry_id = next(iter(_coordinators(hass)))
         domain = call.data.get(CONF_DOMAIN)
         if not domain:
             _LOGGER.error("No domain provided for delete_domain service")
@@ -194,7 +203,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: config_entries.ConfigEnt
             notification_id=f"{DOMAIN}_{entry_id}_delete_domain_error",
         )
         _LOGGER.debug("Service call to delete domain %s for entry %s", domain, entry_id)
-        coordinator: IPv64DataUpdateCoordinator = hass.data[DOMAIN][entry_id]
+        coordinator: IPv64DataUpdateCoordinator = _coordinators(hass)[entry_id]
         try:
             await delete_domain(hass, coordinator, domain, coordinator.config_entry.data.get(CONF_API_KEY))
             async_create(
@@ -254,7 +263,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: config_entries.ConfigEn
     """Unload a config entry."""
     _LOGGER.debug("Unloading IPv64.net config entry %s", entry.entry_id)
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        hass.data[DOMAIN].pop(entry.entry_id)
+        del entry.runtime_data
         hass.services.async_remove(DOMAIN, SERVICE_REFRESH)
         hass.services.async_remove(DOMAIN, SERVICE_ADD_DOMAIN)
         hass.services.async_remove(DOMAIN, SERVICE_DELETE_DOMAIN)
