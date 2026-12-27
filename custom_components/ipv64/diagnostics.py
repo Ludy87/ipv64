@@ -16,6 +16,7 @@ TO_REDACT = {
     "record_key",
     "record_id",
     "domain_update_hash",
+    "update_hash",
     "domain",
     "title",
     "ip_address",

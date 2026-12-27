@@ -32,6 +32,8 @@ jobs:
           # and pyric. Builds run on ephemeral runners with read-only repository access.
           uv pip install --system homeassistant==2026.12.3
           uv pip check --system
+      - name: Run issue regression tests
+        run: python -m unittest discover -s integration_tests
       - name: Check integration imports and forms
         run: |
           python -m compileall -q custom_components/ipv64

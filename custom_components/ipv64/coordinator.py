@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta
+from ipaddress import ip_address
 import logging
 from typing import Any
 
@@ -151,7 +152,7 @@ async def add_domain(hass: HomeAssistant, coordinator: DataUpdateCoordinator, do
             async with session.post(API_URL, headers=headers, data=data, timeout=TIMEOUT) as resp:
                 resp.raise_for_status()
                 result = await resp.json()
-                _LOGGER.debug("Received result: %s", result)  # log API response
+                _LOGGER.debug("Received add-domain response")
                 if result.get("info") != "success":
                     _LOGGER.error("Failed to add domain %s: %s", domain, result.get("add_domain"))
                     raise UpdateFailed(f"Failed to add domain: {result.get('add_domain')}")
@@ -207,7 +208,7 @@ async def delete_domain(hass: HomeAssistant, coordinator: DataUpdateCoordinator,
             async with session.delete(API_URL, headers=headers, data=data, timeout=TIMEOUT) as resp:
                 resp.raise_for_status()
                 result = await resp.json()
-                _LOGGER.debug("Received result: %s", result)  # log API response
+                _LOGGER.debug("Received delete-domain response")
                 if result.get("info") != "success":
                     _LOGGER.error("Failed to delete domain %s: %s", domain, result.get("info"))
                     raise UpdateFailed(f"Failed to delete domain: {result.get('info')}")
@@ -268,16 +269,22 @@ class IPv64DataUpdateCoordinator(DataUpdateCoordinator):
             update_interval=timedelta(minutes=interval) if interval > 0 else None,
         )
 
-    async def _async_update_ip(self, session: aiohttp.ClientSession, update_url: str, headers: dict[str, str]) -> None:
-        """Update one IP address family with the documented IPv64 endpoint."""
+    async def _async_update_ip(
+        self, session: aiohttp.ClientSession, addresses: dict[str, str], headers: dict[str, str],
+        update_url: str = UPDATE_URL,
+    ) -> None:
+        """Update the changed addresses through the IPv64 endpoint."""
         domain = self.config_entry.data.get(CONF_DOMAIN, "")
         for attempt in range(RETRY_ATTEMPTS):
             try:
-                async with session.get(f"{update_url}?domain={domain}", headers=headers, timeout=TIMEOUT) as resp:
+                params = {"domain": domain, **addresses}
+                async with session.get(update_url, params=params, headers=headers, timeout=TIMEOUT) as resp:
                     resp.raise_for_status()
                     update_result = await resp.json()
                     self.data.update({"update_result": update_result.get("status", "unknown")})
                     _LOGGER.info("IP update successful for %s: %s", domain, update_result)
+                    for error_type in ("limit_error", "auth_error", "network_update_error"):
+                        async_dismiss(self.hass, notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_{error_type}")
                     return
             except aiohttp.ClientResponseError as error:
                 if attempt == RETRY_ATTEMPTS - 1:
@@ -324,7 +331,11 @@ class IPv64DataUpdateCoordinator(DataUpdateCoordinator):
 
     async def _async_update_data(self, is_economy: bool = False, force_refresh: bool = False) -> dict[str, Any]:
         """Update data from IPv64.net, utilizing cache if available."""
-        _LOGGER.debug("Updating data from IPv64.net (economy=%s, force_refresh=%s)", is_economy, force_refresh)
+        economy = self.config_entry.options.get(CONF_API_ECONOMY, True) or is_economy
+        _LOGGER.debug(
+            "Updating data from IPv64.net (economy=%s, requested_economy=%s, force_refresh=%s)",
+            economy, is_economy, force_refresh,
+        )
 
         if not isinstance(self.data, dict):
             _LOGGER.debug("self.data was invalid, reinitializing")
@@ -340,7 +351,7 @@ class IPv64DataUpdateCoordinator(DataUpdateCoordinator):
                     if not isinstance(account_info, dict):
                         _LOGGER.error("Received invalid account_info: %s", account_info)
                         raise UpdateFailed("Received invalid account info")
-                    _LOGGER.debug("Received account info: %s", account_info)
+                    _LOGGER.debug("Received account information successfully")
                     self.data.update(account_info)
                     async_dismiss(
                         self.hass,
@@ -399,110 +410,22 @@ class IPv64DataUpdateCoordinator(DataUpdateCoordinator):
 
         await get_domain(session, headers_api, self.data)
 
-        ip_is_changed = False
-        if self.config_entry.options.get(CONF_API_ECONOMY, True) or is_economy:
-            ip_is_changed = await self.check_ip_equal(session)
+        config_domain = self.config_entry.data.get(CONF_DOMAIN, "")
+        record_types = {
+            str(record.get(CONF_TYPE, "")).upper()
+            for record in self.data.get("subdomains", [])
+            if record.get(CONF_DOMAIN) == config_domain
+        } & {"A", "AAAA"}
+        headers_token = {"Authorization": f"Bearer {self.config_entry.data.get(CONF_TOKEN, '')}"}
+        if economy:
+            addresses = await self.check_ip_equal(session, record_types)
+            if addresses:
+                await self._async_update_ip(session, addresses, headers_token)
         else:
-            ip_is_changed = True
-
-        if ip_is_changed:
-            headers_token = {"Authorization": f"Bearer {self.config_entry.data.get(CONF_TOKEN, '')}"}
-            config_domain = self.config_entry.data.get(CONF_DOMAIN, "")
-            record_types = {
-                str(subdomain.get(CONF_TYPE, "")).upper()
-                for subdomain in self.data.get("subdomains", [])
-                if subdomain.get(CONF_DOMAIN) == config_domain
-            }
-            update_urls = [
-                update_url
-                for record_type, update_url in (("A", IPV4_UPDATE_URL), ("AAAA", IPV6_UPDATE_URL))
-                if record_type in record_types
-            ] or [UPDATE_URL]
-            for update_url in update_urls:
-                await self._async_update_ip(session, update_url, headers_token)
-            ip_is_changed = False
-
-        if ip_is_changed:
-            # Kept for compatibility with older cached coordinator data.
-            for attempt in range(RETRY_ATTEMPTS):
-                try:
-                    async with session.get(
-                        f"{IPV6_UPDATE_URL}?domain={self.config_entry.data.get(CONF_DOMAIN, '')}",
-                        headers=headers_token,
-                        timeout=TIMEOUT,
-                    ) as resp:
-                        resp.raise_for_status()
-                        update_result = await resp.json()
-                        self.data.update({"update_result": update_result.get("status", "unknown")})
-                        _LOGGER.info("IP update successful for %s: %s", self.config_entry.data.get(CONF_DOMAIN), update_result)
-                        break
-                    async_dismiss(
-                        self.hass,
-                        notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_limit_error",
-                    )
-                    async_dismiss(
-                        self.hass,
-                        notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_auth_error",
-                    )
-                    async_dismiss(
-                        self.hass,
-                        notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_network_update_error",
-                    )
-                except aiohttp.ClientResponseError as error:
-                    self.data.update({"update_result": "fail"})
-                    if attempt == RETRY_ATTEMPTS - 1:
-                        if error.status == 429:
-                            _LOGGER.error(
-                                "Update limit reached for %s: %s of %s used",
-                                self.config_entry.data.get(CONF_DOMAIN),
-                                self.data.get(CONF_DYNDNS_UPDATES, "unknown"),
-                                self.data.get(CONF_DAILY_UPDATE_LIMIT, "unknown"),
-                            )
-                            async_create(
-                                self.hass,
-                                f"IPv64.net: Update limit reached for {self.config_entry.data.get(CONF_DOMAIN)}. Remaining updates: {self.data.get(CONF_REMAINING_UPDATES, 'unknown')}.",
-                                title="IPv64.net Update Limit",
-                                notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_limit_error",
-                            )
-                        elif error.status == 401:
-                            _LOGGER.error("Invalid update token for %s", self.config_entry.data.get(CONF_DOMAIN))
-                            async_create(
-                                self.hass,
-                                f"IPv64.net: Invalid update token for {self.config_entry.data.get(CONF_DOMAIN)}.",
-                                title="IPv64.net Authentication Error",
-                                notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_auth_error",
-                            )
-                        else:
-                            _LOGGER.error(
-                                "Update failed for %s after %d attempts: %s | Status: %d",
-                                self.config_entry.data.get(CONF_DOMAIN),
-                                RETRY_ATTEMPTS,
-                                error.message,
-                                error.status,
-                            )
-                        raise UpdateFailed(f"Update failed after retries: {error}") from error
-                    _LOGGER.warning("Update failed, retrying (%d/%d): %s", attempt + 1, RETRY_ATTEMPTS, error.message)
-                    await asyncio.sleep(RETRY_DELAY)
-                except (TimeoutError, aiohttp.ClientError) as error:
-                    self.data.update({"update_result": "fail"})
-                    if attempt == RETRY_ATTEMPTS - 1:
-                        _LOGGER.error(
-                            "Failed to update IP for %s after %d attempts: %s",
-                            self.config_entry.data.get(CONF_DOMAIN),
-                            RETRY_ATTEMPTS,
-                            error,
-                        )
-                        async_create(
-                            self.hass,
-                            f"IPv64.net: Network error while updating IP for {self.config_entry.data.get(CONF_DOMAIN)}: {error}",
-                            title="IPv64.net Network Error",
-                            notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_network_update_error",
-                        )
-                        raise UpdateFailed(f"Update failed: {error}") from error
-                    _LOGGER.warning("Update failed, retrying (%d/%d): %s", attempt + 1, RETRY_ATTEMPTS, error)
-                    await asyncio.sleep(RETRY_DELAY)
-        else:
-            _LOGGER.debug("IP unchanged for %s, no update needed", self.config_entry.data.get(CONF_DOMAIN))
+            # IPv64 detects the caller's address on the family-specific hostname.
+            for record_type, update_url in (("A", IPV4_UPDATE_URL), ("AAAA", IPV6_UPDATE_URL)):
+                if record_type in record_types:
+                    await self._async_update_ip(session, {}, headers_token, update_url)
 
         updates_used = self.data.get(CONF_DYNDNS_UPDATES, 0)
         updates_limit = self.data.get(CONF_DAILY_UPDATE_LIMIT, 64)
@@ -527,89 +450,53 @@ class IPv64DataUpdateCoordinator(DataUpdateCoordinator):
 
         return self.data
 
-    async def check_ip_equal(self, session: aiohttp.ClientSession) -> bool:
-        """Check if the IP has changed."""
-        _LOGGER.debug("Checking IP in economy mode for %s", self.config_entry.data.get(CONF_DOMAIN))
-        config_domain = self.config_entry.data.get(CONF_DOMAIN)
-        record_types = {
-            str(subdomain.get(CONF_TYPE, "")).upper()
-            for subdomain in self.data.get("subdomains", [])
-            if subdomain.get(CONF_DOMAIN) == config_domain
-        }
-        if "AAAA" in record_types:
-            _LOGGER.debug("AAAA record found for %s; forcing update because the check endpoint is IPv4-only", config_domain)
-            return True
-
-        stored_ip = self.data.get(CONF_IP_ADDRESS, "unknown")
-        if stored_ip == "unknown":
-            _LOGGER.warning("No stored IP found for domain %s, fetching from subdomains", config_domain)
-            for subdomain in self.data.get("subdomains", []):
-                if subdomain.get("domain") == config_domain:
-                    stored_ip = subdomain.get("ip_address", "unknown")
-                    self.data[CONF_IP_ADDRESS] = stored_ip  # Update self.data
+    async def check_ip_equal(
+        self, session: aiohttp.ClientSession, record_types: set[str], *, economy: bool = True
+    ) -> dict[str, str]:
+        """Return verified public addresses that should be sent to IPv64."""
+        domain = self.config_entry.data.get(CONF_DOMAIN)
+        changed: dict[str, str] = {}
+        for record_type, url in (("A", CHECKIP_URL), ("AAAA", "https://api6.ipify.org/")):
+            if record_type not in record_types:
+                continue
+            stored = {
+                record.get(CONF_IP_ADDRESS)
+                for record in self.data.get("subdomains", [])
+                if record.get(CONF_DOMAIN) == domain and str(record.get(CONF_TYPE, "")).upper() == record_type
+            }
+            for attempt in range(RETRY_ATTEMPTS):
+                try:
+                    async with session.get(url, timeout=TIMEOUT) as response:
+                        response.raise_for_status()
+                        address = (await response.text()).strip()
+                    parsed = ip_address(address)
+                    if parsed.version != (4 if record_type == "A" else 6):
+                        _LOGGER.warning("Unexpected address family for %s", record_type)
+                        break
+                    normalized = set()
+                    for value in stored:
+                        try:
+                            normalized.add(ip_address(value))
+                        except ValueError:
+                            continue
+                    if not economy or parsed not in normalized:
+                        changed["ip" if record_type == "A" else "ip6"] = str(parsed)
+                    async_dismiss(
+                        self.hass, notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_ip_check_error_{record_type}"
+                    )
                     break
-            if stored_ip == "unknown":
-                _LOGGER.error("No IP address found for domain %s in subdomains", config_domain)
-                return True  # Trigger update if no stored IP
-
-        for attempt in range(RETRY_ATTEMPTS):
-            try:
-                async with session.get(CHECKIP_URL, timeout=TIMEOUT) as request:
-                    request.raise_for_status()
-                    current_ip = (await request.text()).strip()
-                    _LOGGER.debug("Current IP for %s: %s", config_domain, current_ip)
-                    _LOGGER.debug("Stored IP for %s: %s", config_domain, stored_ip)
-                    ip_changed = current_ip != stored_ip
-                    _LOGGER.debug(
-                        "IP comparison for %s: stored=%s, current=%s, changed=%s",
-                        config_domain,
-                        stored_ip,
-                        current_ip,
-                        ip_changed,
-                    )
-                    if ip_changed:
-                        self.data[CONF_IP_ADDRESS] = current_ip  # Update stored IP
-                    async_dismiss(
-                        self.hass,
-                        notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_ip_check_error",
-                    )
-                    async_dismiss(
-                        self.hass,
-                        notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_ip_check_network_error",
-                    )
-                    return ip_changed
-            except (aiohttp.ClientResponseError, aiohttp.ClientConnectionError) as error:
-                if attempt == RETRY_ATTEMPTS - 1:
-                    _LOGGER.error(
-                        "Failed to check IP for %s after %d attempts: %s",
-                        config_domain,
-                        RETRY_ATTEMPTS,
-                        error,
-                    )
+                except (TimeoutError, aiohttp.ClientError, ValueError) as error:
+                    if attempt < RETRY_ATTEMPTS - 1:
+                        _LOGGER.warning(
+                            "IP check for %s failed, retrying (%d/%d): %s", record_type, attempt + 1, RETRY_ATTEMPTS, error
+                        )
+                        await asyncio.sleep(RETRY_DELAY)
+                        continue
+                    _LOGGER.error("IP check for %s failed: %s", record_type, error)
                     async_create(
                         self.hass,
-                        f"IPv64.net: Error while checking IP address for {config_domain}: {error}",
+                        f"IPv64.net: Unable to check {record_type} for {domain}: {error}",
                         title="IPv64.net IP Check Error",
-                        notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_ip_check_error",
+                        notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_ip_check_error_{record_type}",
                     )
-                    return False
-                _LOGGER.warning("IP check failed, retrying (%d/%d): %s", attempt + 1, RETRY_ATTEMPTS, error)
-                await asyncio.sleep(RETRY_DELAY)
-            except (TimeoutError, aiohttp.ClientError) as error:
-                if attempt == RETRY_ATTEMPTS - 1:
-                    _LOGGER.error(
-                        "Failed to check IP for %s after %d attempts: %s",
-                        config_domain,
-                        RETRY_ATTEMPTS,
-                        error,
-                    )
-                    async_create(
-                        self.hass,
-                        f"IPv64.net: Network error while checking IP address for {config_domain}: {error}",
-                        title="IPv64.net IP Check Error",
-                        notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_ip_check_network_error",
-                    )
-                    return False
-                _LOGGER.warning("IP check failed, retrying (%d/%d): %s", attempt + 1, RETRY_ATTEMPTS, error)
-                await asyncio.sleep(RETRY_DELAY)
-        return False
+        return changed
