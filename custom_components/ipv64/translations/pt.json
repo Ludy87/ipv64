@@ -23,6 +23,13 @@
         },
         "description": "O IPv64.net oferece serviços DynDNS e de verificação de integridade, permitindo gerenciar domínios e manter dispositivos acessíveis apesar de IPs dinâmicos. Insira sua chave de API e Token de Atualização de Conta para configurar a integração.",
         "title": "IPv64.net | Serviço Gratuito de DynDNS2 e Healthcheck"
+      },
+      "credentials": {
+        "title": "IPv64.net | Serviço Gratuito de DynDNS2 e Healthcheck",
+        "data": {
+          "apikey": "Chave de API",
+          "token": "Token de Atualização de Conta"
+        }
       }
     }
   },

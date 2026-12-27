@@ -23,6 +23,13 @@
         },
         "description": "IPv64.net poskytuje služby DynDNS a zdravotné kontroly, ktoré umožňujú spravovať domény a udržiavať zariadenia dostupné aj pri dynamických IP adresách. Zadajte kľúč API a Token aktualizácie účtu na konfiguráciu integrácie.",
         "title": "IPv64.net | Bezplatná služba DynDNS2 a Healthcheck"
+      },
+      "credentials": {
+        "title": "IPv64.net | Bezplatná služba DynDNS2 a Healthcheck",
+        "data": {
+          "apikey": "Kľúč API",
+          "token": "Token aktualizácie účtu"
+        }
       }
     }
   },

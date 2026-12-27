@@ -23,6 +23,13 @@
         },
         "description": "IPv64.net provides DynDNS and healthcheck services, allowing you to manage domains and keep devices accessible despite changing IP addresses. Enter your API key and Account Update Token to set up the integration.",
         "title": "IPv64.net | Free DynDNS2 & Healthcheck Service"
+      },
+      "credentials": {
+        "title": "IPv64.net | Free DynDNS2 & Healthcheck Service",
+        "data": {
+          "apikey": "API Key",
+          "token": "Account Update Token"
+        }
       }
     }
   },

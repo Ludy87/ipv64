@@ -175,6 +175,33 @@ class IPv64ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
+    async def async_step_reauth(self, entry_data: dict[str, Any]) -> config_entries.ConfigFlowResult:
+        """Start reauthentication for an existing entry."""
+        return await self.async_step_credentials()
+
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
+        """Update credentials for the existing domain."""
+        return await self.async_step_credentials(user_input)
+
+    async def async_step_credentials(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
+        """Validate replacement credentials for the configured domain."""
+        entry = self._get_reauth_entry() if self.source == config_entries.SOURCE_REAUTH else self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = {**entry.data, **user_input}
+            try:
+                await validate_input(self.hass, data)
+            except APIKeyError, TokenError, InvalidDomain:
+                errors["base"] = "invalid_api_key"
+            except CannotConnect:
+                errors["base"] = "cannot_connect"
+            else:
+                return self.async_update_reload_and_abort(entry, data_updates=user_input)
+        schema = probatio.Schema(
+            {key: value for key, value in DATA_SCHEMA.schema.items() if str(key) in (CONF_API_KEY, CONF_TOKEN)}
+        )
+        return self.async_show_form(step_id="credentials", data_schema=schema, errors=errors)
+
     @staticmethod
     @core.callback
     def async_get_options_flow(config_entry: config_entries.ConfigEntry) -> config_entries.OptionsFlow:
@@ -189,7 +216,6 @@ class IPv64ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                _LOGGER.debug("Received user input: %s", user_input)
                 info = await validate_input(self.hass, user_input)
                 unique_id = f"{user_input[CONF_DOMAIN]}_{self.hass.data.get(DOMAIN, {}).get('entry_count', 0)}"
                 await self.async_set_unique_id(unique_id)

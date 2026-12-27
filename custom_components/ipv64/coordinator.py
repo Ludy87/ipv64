@@ -13,6 +13,7 @@ from homeassistant.components.persistent_notification import async_create, async
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_DOMAIN, CONF_IP_ADDRESS, CONF_SCAN_INTERVAL, CONF_TOKEN, CONF_TTL, CONF_TYPE
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -261,6 +262,7 @@ class IPv64DataUpdateCoordinator(DataUpdateCoordinator):
             _LOGGER.info("IPv64 data updater disabled (interval=0)")
         super().__init__(
             hass=hass,
+            config_entry=entry,
             logger=_LOGGER,
             name=f"{DOMAIN}_{entry.entry_id}",
             update_interval=timedelta(minutes=interval) if interval > 0 else None,
@@ -359,9 +361,13 @@ class IPv64DataUpdateCoordinator(DataUpdateCoordinator):
                             title="IPv64.net API Error",
                             notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_api_error",
                         )
-                        raise UpdateFailed(f"Invalid API key: {err}") from err
+                        raise ConfigEntryAuthFailed("Invalid IPv64 API key") from err
                     _LOGGER.warning("Invalid API key, retrying (%d/%d)", attempt + 1, RETRY_ATTEMPTS)
                     await asyncio.sleep(RETRY_DELAY)
+                except aiohttp.ClientResponseError as err:
+                    if err.status == 401:
+                        raise ConfigEntryAuthFailed("Invalid IPv64 API key") from err
+                    raise UpdateFailed(f"Failed to fetch account info: {err.status}") from err
                 except (TimeoutError, aiohttp.ClientError) as err:
                     if attempt == RETRY_ATTEMPTS - 1:
                         _LOGGER.error("Failed to fetch account info after %d attempts: %s", RETRY_ATTEMPTS, err)
@@ -379,7 +385,7 @@ class IPv64DataUpdateCoordinator(DataUpdateCoordinator):
                 notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_unexpected_error",
             )
 
-        except UpdateFailed:
+        except UpdateFailed, ConfigEntryAuthFailed:
             raise
         except Exception as err:
             _LOGGER.error("Unexpected error fetching account info: %s", err)
