@@ -28,6 +28,8 @@ jobs:
       - name: Install Home Assistant and integration dependencies
         run: |
           python -m pip install --only-binary=:all: uv==0.13.8
+          # Home Assistant includes source-only distributions such as annotatedyaml
+          # and pyric. Builds run on ephemeral runners with read-only repository access.
           uv pip install --system homeassistant==2026.12.3
           uv pip check --system
       - name: Check integration imports and forms
