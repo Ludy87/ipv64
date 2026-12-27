@@ -1,6 +1,7 @@
 {
   "domain": "ipv64",
   "name": "IPv64",
+  "categories": ["computers_network.cloud_developer_tools", "computers_network.monitoring"],
   "codeowners": ["@Ludy87"],
   "config_flow": true,
   "dependencies": [],

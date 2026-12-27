@@ -6,7 +6,7 @@ Thank you for taking the time to contribute!
 
 - Use **Python 3.14.10** or **Python 3.15**. Install the compatibility dependencies from [pyproject.toml](pyproject.toml):
   ```bash
-  uv sync --locked
+  python -m pip install --only-binary=:all: --no-binary=pyric homeassistant==2026.12.3
   ```
 - Install `pre-commit` and its hooks:
   ```bash
