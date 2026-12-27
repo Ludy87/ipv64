@@ -152,7 +152,7 @@ async def add_domain(hass: HomeAssistant, coordinator: DataUpdateCoordinator, do
             async with session.post(API_URL, headers=headers, data=data, timeout=TIMEOUT) as resp:
                 resp.raise_for_status()
                 result = await resp.json()
-                _LOGGER.debug("Received result: %s", result)  # log API response
+                _LOGGER.debug("Received add-domain response")
                 if result.get("info") != "success":
                     _LOGGER.error("Failed to add domain %s: %s", domain, result.get("add_domain"))
                     raise UpdateFailed(f"Failed to add domain: {result.get('add_domain')}")
@@ -208,7 +208,7 @@ async def delete_domain(hass: HomeAssistant, coordinator: DataUpdateCoordinator,
             async with session.delete(API_URL, headers=headers, data=data, timeout=TIMEOUT) as resp:
                 resp.raise_for_status()
                 result = await resp.json()
-                _LOGGER.debug("Received result: %s", result)  # log API response
+                _LOGGER.debug("Received delete-domain response")
                 if result.get("info") != "success":
                     _LOGGER.error("Failed to delete domain %s: %s", domain, result.get("info"))
                     raise UpdateFailed(f"Failed to delete domain: {result.get('info')}")
@@ -351,7 +351,7 @@ class IPv64DataUpdateCoordinator(DataUpdateCoordinator):
                     if not isinstance(account_info, dict):
                         _LOGGER.error("Received invalid account_info: %s", account_info)
                         raise UpdateFailed("Received invalid account info")
-                    _LOGGER.debug("Received account info: %s", account_info)
+                    _LOGGER.debug("Received account information successfully")
                     self.data.update(account_info)
                     async_dismiss(
                         self.hass,
