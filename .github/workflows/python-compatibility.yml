@@ -1,0 +1,66 @@
+name: Python compatibility
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.14.10", "3.15"]
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install Home Assistant and integration dependencies
+        run: |
+          python -m pip install --group compatibility
+          python -m pip check
+      - name: Check integration imports and forms
+        run: |
+          python -m compileall -q custom_components/ipv64
+          python - <<'PY'
+          import asyncio
+          from types import SimpleNamespace
+          from unittest.mock import patch
+
+          from homeassistant.const import CONF_DOMAIN, CONF_SCAN_INTERVAL, CONF_TOKEN
+          from homeassistant.data_entry_flow import FlowResultType
+
+          from custom_components.ipv64 import config_flow, diagnostics, sensor
+          from custom_components.ipv64.const import CONF_API_ECONOMY, CONF_API_KEY, DEFAULT_INTERVAL
+
+          async def check_forms():
+              flow = config_flow.IPv64ConfigFlow()
+              with patch.object(flow, "_async_current_entries", return_value=[]):
+                  result = await flow.async_step_user()
+              assert result["type"] is FlowResultType.FORM
+              submitted = result["data_schema"](
+                  {CONF_DOMAIN: "example.ipv64.net", CONF_TOKEN: "sample-token", CONF_API_KEY: "sample-key"}
+              )
+              assert submitted[CONF_SCAN_INTERVAL] == DEFAULT_INTERVAL
+              assert submitted[CONF_API_ECONOMY] is True
+
+              saved = {CONF_SCAN_INTERVAL: 45, CONF_API_ECONOMY: False}
+              entry = SimpleNamespace(options=saved)
+              options_flow = flow.async_get_options_flow(entry)
+              with patch.object(type(options_flow), "config_entry", entry):
+                  result = await options_flow.async_step_init()
+              assert result["type"] is FlowResultType.FORM
+              assert result["data_schema"]({}) == saved
+
+          asyncio.run(check_forms())
+          PY

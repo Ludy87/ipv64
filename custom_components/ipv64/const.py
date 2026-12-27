@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Final
 
-import voluptuous as vol
+import probatio
 
 from homeassistant.const import CONF_DOMAIN, CONF_SCAN_INTERVAL, CONF_TOKEN
 from homeassistant.helpers.selector import (
@@ -29,20 +29,22 @@ DOMAIN: Final = "ipv64"
 SHORT_NAME: Final = "IPv64"
 DEFAULT_INTERVAL: Final = 23
 
-DATA_SCHEMA: Final = {
-    vol.Required(CONF_DOMAIN): TextSelector(TextSelectorConfig(type=TextSelectorType.TEXT, multiline=False)),
-    vol.Required(CONF_TOKEN): TextSelector(TextSelectorConfig(type=TextSelectorType.TEXT, multiline=False)),
-    vol.Required(CONF_API_KEY): TextSelector(TextSelectorConfig(type=TextSelectorType.TEXT, multiline=False)),
-    vol.Required(CONF_API_ECONOMY, default=True): BooleanSelector(BooleanSelectorConfig()),
-    vol.Required(CONF_SCAN_INTERVAL, default=DEFAULT_INTERVAL): NumberSelector(
-        NumberSelectorConfig(
-            mode=NumberSelectorMode.SLIDER,
-            min=0,
-            max=120,
-            unit_of_measurement="minutes",
-        )
-    ),
-}
+DATA_SCHEMA: Final = probatio.Schema(
+    {
+        probatio.Required(CONF_DOMAIN): TextSelector(TextSelectorConfig(type=TextSelectorType.TEXT, multiline=False)),
+        probatio.Required(CONF_TOKEN): TextSelector(TextSelectorConfig(type=TextSelectorType.TEXT, multiline=False)),
+        probatio.Required(CONF_API_KEY): TextSelector(TextSelectorConfig(type=TextSelectorType.TEXT, multiline=False)),
+        probatio.Required(CONF_API_ECONOMY, default=True): BooleanSelector(BooleanSelectorConfig()),
+        probatio.Required(CONF_SCAN_INTERVAL, default=DEFAULT_INTERVAL): NumberSelector(
+            NumberSelectorConfig(
+                mode=NumberSelectorMode.SLIDER,
+                min=0,
+                max=120,
+                unit_of_measurement="minutes",
+            )
+        ),
+    }
+)
 
 DATA_HASS_CONFIG: Final = "hass_config"
 TRACKER_UPDATE_STR: Final = f"{DOMAIN}_tracker_update"

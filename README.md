@@ -38,10 +38,9 @@ With this integration, you can:
 To use this integration, you need:
 
 - An [IPv64.net](https://ipv64.net/account?p=fK4RZo) account.
-- Python 3.14 or newer (required by Home Assistant 2026.10 and newer).
 - An **API Key** and **Account Update Token** from your [IPv64.net](https://ipv64.net/account?p=fK4RZo) account.
 - A valid domain registered with IPv64.net (e.g., `yourname.ipv64.net` or `prefix.yourname.home64.de`).
-- Home Assistant installed and running.
+- Home Assistant 2026.12.3 or newer installed and running.
 
 > **Note**: Register for free at [IPv64.net](https://ipv64.net/account?p=fK4RZo) to obtain your API Key and Account Update Token.
 

@@ -7,11 +7,10 @@ import re
 from typing import Any
 
 import aiohttp
-import voluptuous as vol
+import probatio
 
 from homeassistant import config_entries, core
 from homeassistant.const import CONF_DOMAIN, CONF_SCAN_INTERVAL, CONF_TOKEN
-from homeassistant.data_entry_flow import FlowResult
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
@@ -29,6 +28,7 @@ from .const import (
     CONF_DAILY_UPDATE_LIMIT,
     CONF_DYNDNS_UPDATES,
     DATA_SCHEMA,
+    DEFAULT_INTERVAL,
     DOMAIN,
     EXCLUDED_KEYS,
     GET_ACCOUNT_INFO_URL,
@@ -179,9 +179,9 @@ class IPv64ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @core.callback
     def async_get_options_flow(config_entry: config_entries.ConfigEntry) -> config_entries.OptionsFlow:
         """Get the options flow for this handler."""
-        return IPv64OptionsFlowHandler(config_entry)
+        return IPv64OptionsFlowHandler()
 
-    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
         """Handle the initial user step."""
         # Only one configuration entry is allowed to prevent conflicting updates
         if self._async_current_entries():
@@ -221,7 +221,7 @@ class IPv64ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="user",
-            data_schema=vol.Schema(DATA_SCHEMA),
+            data_schema=DATA_SCHEMA,
             errors=errors,
             last_step=False,
             description_placeholders={
@@ -230,21 +230,21 @@ class IPv64ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
 
-class IPv64OptionsFlowHandler(config_entries.OptionsFlowWithConfigEntry):
+class IPv64OptionsFlowHandler(config_entries.OptionsFlow):
     """Handle the options flow for IPv64."""
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
         """Handle the options flow initialization step."""
-        options = self.options
-        data_schema = vol.Schema(
+        options = self.config_entry.options
+        data_schema = probatio.Schema(
             {
-                vol.Required(
+                probatio.Required(
                     CONF_API_ECONOMY,
                     default=options.get(CONF_API_ECONOMY, True),
                 ): BooleanSelector(BooleanSelectorConfig()),
-                vol.Required(
+                probatio.Required(
                     CONF_SCAN_INTERVAL,
-                    default=options.get(CONF_SCAN_INTERVAL, 23),
+                    default=options.get(CONF_SCAN_INTERVAL, DEFAULT_INTERVAL),
                 ): NumberSelector(
                     NumberSelectorConfig(
                         mode=NumberSelectorMode.SLIDER,
