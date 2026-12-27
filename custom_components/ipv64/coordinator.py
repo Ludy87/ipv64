@@ -331,7 +331,11 @@ class IPv64DataUpdateCoordinator(DataUpdateCoordinator):
 
     async def _async_update_data(self, is_economy: bool = False, force_refresh: bool = False) -> dict[str, Any]:
         """Update data from IPv64.net, utilizing cache if available."""
-        _LOGGER.debug("Updating data from IPv64.net (economy=%s, force_refresh=%s)", is_economy, force_refresh)
+        economy = self.config_entry.options.get(CONF_API_ECONOMY, True) or is_economy
+        _LOGGER.debug(
+            "Updating data from IPv64.net (economy=%s, requested_economy=%s, force_refresh=%s)",
+            economy, is_economy, force_refresh,
+        )
 
         if not isinstance(self.data, dict):
             _LOGGER.debug("self.data was invalid, reinitializing")
@@ -412,7 +416,6 @@ class IPv64DataUpdateCoordinator(DataUpdateCoordinator):
             for record in self.data.get("subdomains", [])
             if record.get(CONF_DOMAIN) == config_domain
         } & {"A", "AAAA"}
-        economy = self.config_entry.options.get(CONF_API_ECONOMY, True) or is_economy
         headers_token = {"Authorization": f"Bearer {self.config_entry.data.get(CONF_TOKEN, '')}"}
         if economy:
             addresses = await self.check_ip_equal(session, record_types)
