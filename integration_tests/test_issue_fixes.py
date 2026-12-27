@@ -55,6 +55,41 @@ class EconomyTests(unittest.IsolatedAsyncioTestCase):
         result = await IPv64DataUpdateCoordinator.check_ip_equal(coordinator, session, {"AAAA"})
         assert result == {}
 
+    async def test_unchanged_ipv6_is_compared_as_an_address(self) -> None:
+        """Equivalent IPv6 spellings must not consume an update."""
+        coordinator = MagicMock(spec=IPv64DataUpdateCoordinator)
+        coordinator.hass = MagicMock()
+        coordinator.config_entry = SimpleNamespace(entry_id="test", data={"domain": "example.ipv64.net"})
+        coordinator.data = {"subdomains": [
+            {"domain": "example.ipv64.net", "type": "AAAA", "ip_address": "2001:db8:0:0:0:0:0:1"}
+        ]}
+        session = MagicMock()
+        response = session.get.return_value.__aenter__.return_value
+        response.raise_for_status = MagicMock()
+        response.text = AsyncMock(return_value="2001:db8::1\n")
+        result = await IPv64DataUpdateCoordinator.check_ip_equal(coordinator, session, {"AAAA"})
+        assert result == {}
+
+    async def test_both_changed_families_are_returned(self) -> None:
+        """Include both changes in one updater request."""
+        coordinator = MagicMock(spec=IPv64DataUpdateCoordinator)
+        coordinator.hass = MagicMock()
+        coordinator.config_entry = SimpleNamespace(entry_id="test", data={"domain": "example.ipv64.net"})
+        coordinator.data = {"subdomains": [
+            {"domain": "example.ipv64.net", "type": "A", "ip_address": "192.0.2.1"},
+            {"domain": "example.ipv64.net", "type": "AAAA", "ip_address": "2001:db8::1"},
+        ]}
+        session = MagicMock()
+        responses = []
+        for address in ("192.0.2.2", "2001:db8::2"):
+            response = MagicMock()
+            response.raise_for_status = MagicMock()
+            response.text = AsyncMock(return_value=address)
+            responses.append(response)
+        session.get.return_value.__aenter__.side_effect = responses
+        result = await IPv64DataUpdateCoordinator.check_ip_equal(coordinator, session, {"A", "AAAA"})
+        assert result == {"ip": "192.0.2.2", "ip6": "2001:db8::2"}
+
 
 if __name__ == "__main__":
     unittest.main()

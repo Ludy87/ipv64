@@ -478,8 +478,9 @@ class IPv64DataUpdateCoordinator(DataUpdateCoordinator):
                             continue
                     if not economy or parsed not in normalized:
                         changed["ip" if record_type == "A" else "ip6"] = str(parsed)
-                    for error_type in ("ip_check_error", "ip_check_network_error"):
-                        async_dismiss(self.hass, notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_{error_type}")
+                    async_dismiss(
+                        self.hass, notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_ip_check_error_{record_type}"
+                    )
                     break
                 except (TimeoutError, aiohttp.ClientError, ValueError) as error:
                     if attempt < RETRY_ATTEMPTS - 1:
@@ -493,6 +494,6 @@ class IPv64DataUpdateCoordinator(DataUpdateCoordinator):
                         self.hass,
                         f"IPv64.net: Unable to check {record_type} for {domain}: {error}",
                         title="IPv64.net IP Check Error",
-                        notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_ip_check_error",
+                        notification_id=f"{DOMAIN}_{self.config_entry.entry_id}_ip_check_error_{record_type}",
                     )
         return changed
