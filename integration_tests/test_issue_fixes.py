@@ -1,0 +1,48 @@
+"""Regression checks for IPv64 DNS records and economy mode."""
+
+from types import SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock, MagicMock
+
+from custom_components.ipv64.coordinator import IPv64DataUpdateCoordinator
+
+
+class EconomyTests(unittest.IsolatedAsyncioTestCase):
+    """Check address-family comparisons without network requests."""
+
+    async def test_only_changed_family_is_updated(self) -> None:
+        """Only send the address family that changed."""
+        coordinator = MagicMock(spec=IPv64DataUpdateCoordinator)
+        coordinator.config_entry = SimpleNamespace(data={"domain": "example.ipv64.net"})
+        coordinator.data = {
+            "subdomains": [
+                {"domain": "example.ipv64.net", "type": "A", "ip_address": "192.0.2.1"},
+                {"domain": "example.ipv64.net", "type": "AAAA", "ip_address": "2001:db8::1"},
+            ]
+        }
+        session = MagicMock()
+        responses = []
+        for address in ("192.0.2.1", "2001:db8::2"):
+            response = MagicMock()
+            response.raise_for_status = MagicMock()
+            response.text = AsyncMock(return_value=address)
+            responses.append(response)
+        session.get.return_value.__aenter__.side_effect = responses
+        result = await IPv64DataUpdateCoordinator.check_ip_equal(coordinator, session, {"A", "AAAA"})
+        assert result == {"ip6": "2001:db8::2"}
+
+    async def test_invalid_response_does_not_trigger_update(self) -> None:
+        """Skip updates when the address check fails."""
+        coordinator = MagicMock(spec=IPv64DataUpdateCoordinator)
+        coordinator.config_entry = SimpleNamespace(data={"domain": "example.ipv64.net"})
+        coordinator.data = {"subdomains": []}
+        session = MagicMock()
+        response = session.get.return_value.__aenter__.return_value
+        response.raise_for_status = MagicMock()
+        response.text = AsyncMock(return_value="unavailable")
+        result = await IPv64DataUpdateCoordinator.check_ip_equal(coordinator, session, {"AAAA"})
+        assert result == {}
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -177,7 +177,7 @@ class IPv64DomainSensor(IPv64BaseEntity, SensorEntity):
         super().__init__(coordinator, domain)
         self._domain = domain
         self._record_type = subdomain.get("type", "A").upper()
-        self._attr_name = "IP"
+        self._attr_name = "IP" if self._record_type == "A" else self._record_type
         self._attr_unique_id = f"{DOMAIN}_{domain}_{self._record_type.lower()}_ip"
 
     @property
@@ -201,8 +201,18 @@ class IPv64DomainSensor(IPv64BaseEntity, SensorEntity):
                 metadata = self.coordinator.data.get(f"{main_domain}_metadata", {})
                 if metadata.get("wildcard"):
                     subdomain_data["wildcard"] = metadata["wildcard"]
-                return {**data, **subdomain_data}
-        return data
+                records = [
+                    record.get(CONF_IP_ADDRESS)
+                    for record in self.coordinator.data.get("subdomains", [])
+                    if record.get(CONF_DOMAIN) == self._domain and record.get("type", "A").upper() == self._record_type
+                ]
+                return {**data, **subdomain_data, "records": records}
+        records = [
+            record.get(CONF_IP_ADDRESS)
+            for record in self.coordinator.data.get("subdomains", [])
+            if record.get(CONF_DOMAIN) == self._domain and record.get("type", "A").upper() == self._record_type
+        ]
+        return {**data, "records": records}
 
 
 class IPv64RemainingUpdatesSensor(IPv64BaseEntity, SensorEntity):
@@ -244,7 +254,12 @@ async def async_setup_entry(
     if not coordinator.data.get("subdomains"):
         _LOGGER.warning("No subdomains available for %s, skipping domain sensors", config_entry.entry_id)
     else:
-        entities.extend([IPv64DomainSensor(coordinator, subdomain) for subdomain in coordinator.data["subdomains"]])
+        seen: set[tuple[str, str]] = set()
+        for subdomain in coordinator.data["subdomains"]:
+            key = (subdomain[CONF_DOMAIN], subdomain.get("type", "A").upper())
+            if key not in seen:
+                seen.add(key)
+                entities.append(IPv64DomainSensor(coordinator, subdomain))
         entities.append(IPv64LastUpdateSensor(coordinator))
 
     if coordinator.data.get(CONF_DYNDNS_UPDATES) is not None:
